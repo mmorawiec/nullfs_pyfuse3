@@ -29,6 +29,7 @@ Install dependencies:
 sudo apt install fuse3 libfuse3-dev
 pip install pyfuse3 typing_extensions
 ```
+Note that latest `pyfuse3` must be [built/installed](https://pyfuse3.readthedocs.io/en/latest/install.html) before installing with pip.
 
 ## Usage
 
