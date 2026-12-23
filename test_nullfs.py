@@ -77,6 +77,65 @@ def test_fs_obj_add_inode_rejects_non_dir_parent(fs_obj: NullFS):
     assert exc_info.value.errno == errno.ENOTDIR
 
 
+def test_fs_obj_add_inode_rejects_duplicate_name(fs_obj: NullFS):
+    """
+    Test if _add_inode rejects an already existing name with EEXIST
+    and leaves the existing inode in place.
+    """
+    parent_inode = ROOT_INODE
+    name = b"file"
+    file_mode = stat.S_IFREG | 0o644
+    dir_mode = stat.S_IFDIR | 0o755
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    inode_data = fs_obj._add_inode(parent_inode, name, file_mode, uid, gid, umask)
+
+    for mode in (file_mode, dir_mode):
+        with pytest.raises(FUSEError) as exc_info:
+            fs_obj._add_inode(parent_inode, name, mode, uid, gid, umask)
+        assert exc_info.value.errno == errno.EEXIST
+
+    assert fs_obj._get_inode_by_name(parent_inode, name) is inode_data
+
+
+def test_fs_obj_readdir_resumes_from_start_id(fs_obj: NullFS, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test if NullFS.readdir lists all entries when the listing is split into multiple calls.
+    """
+    parent_inode = ROOT_INODE
+    names = [b"file1", b"file2", b"file3"]
+    mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    for name in names:
+        fs_obj._add_inode(parent_inode, name, mode, uid, gid, umask)
+
+    replies = []
+
+    def fake_readdir_reply(token, name, _attr, next_id):
+        # Token holds the number of entries that still fit in the reply buffer.
+        if token[0] == 0:
+            return False
+        token[0] -= 1
+        replies.append((name, next_id))
+        return True
+
+    monkeypatch.setattr("nullfs.readdir_reply", fake_readdir_reply)
+
+    # opendir() and readdir() are async, so trio.run() is needed to execute them from this sync test.
+    fh = trio.run(fs_obj.opendir, parent_inode, None)
+    trio.run(fs_obj.readdir, fh, 0, [2])
+    assert replies == [(b"file1", 1), (b"file2", 2)]
+
+    trio.run(fs_obj.readdir, fh, replies[-1][1], [2])
+    assert replies == [(b"file1", 1), (b"file2", 2), (b"file3", 3)]
+
+    trio.run(fs_obj.readdir, fh, replies[-1][1], [2])
+    assert len(replies) == len(names)
+
+
 def test_fs_obj_file_open_and_close(fs_obj: NullFS):
     """
     Test if file can be opened and closed with the NullFS object.

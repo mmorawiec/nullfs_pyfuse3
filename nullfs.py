@@ -98,16 +98,16 @@ class NullFS(pyfuse3.Operations):
         name: FileNameT
         attr: EntryAttributes
         parent_inode: Self | None
-        child_inodes: list[Self] = field(default_factory=list)
+        child_inodes: dict[FileNameT, Self] = field(default_factory=dict)
 
         def add_child(self, inode: Self) -> None:
-            self.child_inodes.append(inode)
+            self.child_inodes[inode.name] = inode
 
         def remove_child(self, inode: Self) -> None:
-            self.child_inodes.remove(inode)
+            del self.child_inodes[inode.name]
 
         def get_child(self, name: FileNameT) -> Self | None:
-            return next((inode for inode in self.child_inodes if inode.name == name), None)
+            return self.child_inodes.get(name)
 
     def _get_inode(self, inode: InodeT) -> InodeData:
         inode_data = self._inode_data.get(inode)
@@ -174,6 +174,8 @@ class NullFS(pyfuse3.Operations):
         parent_inode_data = self._get_inode(parent_inode)
         if not stat.S_ISDIR(parent_inode_data.attr.st_mode):
             raise FUSEError(errno.ENOTDIR)
+        if parent_inode_data.get_child(name) is not None:
+            raise FUSEError(errno.EEXIST)
 
         attr = EntryAttributes()
         attr.st_ino = next(self._free_inode)
@@ -377,8 +379,9 @@ class NullFS(pyfuse3.Operations):
 
         child_inodes = self._inode_data[inode].child_inodes
         if 0 <= start_id < len(child_inodes):
-            for index, child_inode_data in enumerate(child_inodes[start_id:]):
-                next_id = start_id + index + 1
+            # Dict preserves insertion order, so position can be used as entry id.
+            remaining_inodes = itertools.islice(child_inodes.values(), start_id, None)
+            for next_id, child_inode_data in enumerate(remaining_inodes, start_id + 1):
                 if not readdir_reply(token, child_inode_data.name, child_inode_data.attr, next_id):
                     break
 
