@@ -148,7 +148,7 @@ class NullFS(pyfuse3.Operations):
         # attr.entry_timeout = 0
         # attr.attr_timeout = 0
         attr.st_mode = root_dir_stat.st_mode
-        attr.st_nlink = root_dir_stat.st_nlink
+        attr.st_nlink = 2
         attr.st_uid = root_dir_stat.st_uid
         attr.st_gid = root_dir_stat.st_gid
         attr.st_rdev = root_dir_stat.st_rdev
@@ -184,7 +184,8 @@ class NullFS(pyfuse3.Operations):
         # attr.entry_timeout = 0
         # attr.attr_timeout = 0
         attr.st_mode = mode & ~umask
-        attr.st_nlink = 0
+        is_dir = stat.S_ISDIR(attr.st_mode)
+        attr.st_nlink = 2 if is_dir else 1
         attr.st_uid = uid
         attr.st_gid = gid
         # st_rdev is used for device files (unsupported by this file system).
@@ -203,6 +204,8 @@ class NullFS(pyfuse3.Operations):
         inode_data = self.InodeData(name, attr, parent_inode_data)
         self._inode_data[attr.st_ino] = inode_data
         parent_inode_data.add_child(inode_data)
+        if is_dir:
+            parent_inode_data.attr.st_nlink += 1
 
         return inode_data
 
@@ -213,6 +216,9 @@ class NullFS(pyfuse3.Operations):
             raise FUSEError(errno.ENOTEMPTY)
 
         child_inode_data.parent_inode.remove_child(child_inode_data)
+        if stat.S_ISDIR(child_inode_data.attr.st_mode):
+            child_inode_data.parent_inode.attr.st_nlink -= 1
+        child_inode_data.attr.st_nlink = 0
         del self._inode_data[child_inode_data.attr.st_ino]
 
     def _open(self, inode: InodeT) -> FileHandleT:

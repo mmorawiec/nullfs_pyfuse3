@@ -34,6 +34,37 @@ def test_fs_obj_root_inode(fs_obj: NullFS):
     """
     root = fs_obj._get_inode(ROOT_INODE)
     assert root.attr.st_ino == ROOT_INODE
+    assert root.attr.st_nlink == 2
+
+
+def test_fs_obj_st_nlink(fs_obj: NullFS):
+    """
+    Test if st_nlink is initialized and updated properly on file and subdirectory creation/deletion.
+    """
+    root = fs_obj._get_inode(ROOT_INODE)
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    file_mode = stat.S_IFREG | 0o644
+    dir_mode = stat.S_IFDIR | 0o755
+
+    assert root.attr.st_nlink == 2
+
+    file_inode = fs_obj._add_inode(ROOT_INODE, b"file", file_mode, uid, gid, umask)
+    assert file_inode.attr.st_nlink == 1
+    assert root.attr.st_nlink == 2
+
+    dir_inode = fs_obj._add_inode(ROOT_INODE, b"dir", dir_mode, uid, gid, umask)
+    assert dir_inode.attr.st_nlink == 2
+    assert root.attr.st_nlink == 3
+
+    fs_obj._remove_inode(ROOT_INODE, b"file")
+    assert file_inode.attr.st_nlink == 0
+    assert root.attr.st_nlink == 3
+
+    fs_obj._remove_inode(ROOT_INODE, b"dir")
+    assert dir_inode.attr.st_nlink == 0
+    assert root.attr.st_nlink == 2
 
 
 def test_fs_obj_file_add_and_remove(fs_obj: NullFS):
