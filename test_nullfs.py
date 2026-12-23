@@ -127,13 +127,50 @@ def test_fs_obj_readdir_resumes_from_start_id(fs_obj: NullFS, monkeypatch: pytes
     # opendir() and readdir() are async, so trio.run() is needed to execute them from this sync test.
     fh = trio.run(fs_obj.opendir, parent_inode, None)
     trio.run(fs_obj.readdir, fh, 0, [2])
-    assert replies == [(b"file1", 1), (b"file2", 2)]
+    assert [name for name, _ in replies] == [b"file1", b"file2"]
 
     trio.run(fs_obj.readdir, fh, replies[-1][1], [2])
-    assert replies == [(b"file1", 1), (b"file2", 2), (b"file3", 3)]
+    assert [name for name, _ in replies] == [b"file1", b"file2", b"file3"]
 
     trio.run(fs_obj.readdir, fh, replies[-1][1], [2])
     assert len(replies) == len(names)
+
+
+def test_fs_obj_readdir_after_unlink_does_not_skip(fs_obj: NullFS, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test if deleting entries between readdir calls does not cause remaining entries to be skipped.
+    """
+    parent_inode = ROOT_INODE
+    names = [b"file1", b"file2", b"file3", b"file4"]
+    mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    for name in names:
+        fs_obj._add_inode(parent_inode, name, mode, uid, gid, umask)
+
+    replies = []
+
+    def fake_readdir_reply(token, name, _attr, next_id):
+        if token[0] == 0:
+            return False
+        token[0] -= 1
+        replies.append((name, next_id))
+        return True
+
+    monkeypatch.setattr("nullfs.readdir_reply", fake_readdir_reply)
+
+    # opendir() and readdir() are async, so trio.run() is needed to execute them from this sync test.
+    fh = trio.run(fs_obj.opendir, parent_inode, None)
+    trio.run(fs_obj.readdir, fh, 0, [2])
+    assert [name for name, _ in replies] == [b"file1", b"file2"]
+
+    # Remove the already-listed entries before the next readdir call (as e.g. `rm -r` does).
+    fs_obj._remove_inode(parent_inode, b"file1")
+    fs_obj._remove_inode(parent_inode, b"file2")
+
+    trio.run(fs_obj.readdir, fh, replies[-1][1], [2])
+    assert [name for name, _ in replies] == [b"file1", b"file2", b"file3", b"file4"]
 
 
 def test_fs_obj_file_open_and_close(fs_obj: NullFS):

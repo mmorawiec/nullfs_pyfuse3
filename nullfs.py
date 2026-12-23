@@ -377,13 +377,15 @@ class NullFS(pyfuse3.Operations):
         """
         inode = self._get_inode_by_fh(fh)
 
-        child_inodes = self._inode_data[inode].child_inodes
-        if 0 <= start_id < len(child_inodes):
-            # Dict preserves insertion order, so position can be used as entry id.
-            remaining_inodes = itertools.islice(child_inodes.values(), start_id, None)
-            for next_id, child_inode_data in enumerate(remaining_inodes, start_id + 1):
-                if not readdir_reply(token, child_inode_data.name, child_inode_data.attr, next_id):
-                    break
+        child_inodes = self._get_inode(inode).child_inodes
+        # Use each child's monotonically increasing inode number as next_id so
+        # deleting entries mid-listing cannot shift offsets and skip entries.
+        for child_inode_data in child_inodes.values():
+            next_id = child_inode_data.attr.st_ino
+            if next_id <= start_id:
+                continue
+            if not readdir_reply(token, child_inode_data.name, child_inode_data.attr, next_id):
+                break
 
     async def release(
         self,
