@@ -272,7 +272,7 @@ def test_fs_obj_file_add_to_directory(fs_obj: NullFS):
 
     file_name = b"file"
     file_mode = stat.S_IFREG | 0o644
-    fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, uid, umask)
+    fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, gid, umask)
     fs_obj._get_inode_by_name(dir_inode.attr.st_ino, file_name)
 
     fs_obj._remove_inode(dir_inode.attr.st_ino, file_name)
@@ -294,7 +294,7 @@ def test_fs_obj_dir_remove_nonempty(fs_obj: NullFS):
 
     file_name = b"file"
     file_mode = stat.S_IFREG | 0o644
-    fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, uid, umask)
+    fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, gid, umask)
 
     with pytest.raises(FUSEError):
         fs_obj._remove_inode(parent_inode, dir_name)
