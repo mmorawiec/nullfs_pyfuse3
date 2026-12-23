@@ -19,7 +19,7 @@ for additional details and limitations.
 
 ## Prerequisites
 
-- Python 3.8+
+- Python 3.10+
 - linux packages: FUSE 3 (`fuse3`, `libfuse3-dev`)
 - Python packages: [pyfuse3](https://pypi.org/project/pyfuse3/) [typing_extensions](https://pypi.org/project/typing-extensions/)
 
