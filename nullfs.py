@@ -300,10 +300,9 @@ class NullFS(pyfuse3.Operations):
         """
         pyfuse3.Operations.getxattr override
         Note:
-        - extended attributes are not supported, just name is printed
+        - extended attributes are not supported
         - permissions are not checked
         """
-        print(f'xattr: {name!r}')
         raise FUSEError(pyfuse3.ENOATTR)
 
     async def lookup(
