@@ -410,6 +410,68 @@ class NullFS(pyfuse3.Operations):
         """
         self._close(fh)
 
+    async def rename(
+        self,
+        parent_inode_old: InodeT,
+        name_old: FileNameT,
+        parent_inode_new: InodeT,
+        name_new: FileNameT,
+        flags: FlagT,
+        _ctx: RequestContext
+    ) -> None:
+        """
+        pyfuse3.Operations.rename override
+        Note:
+        - permissions are not checked
+        - rename flags (e.g. RENAME_NOREPLACE, RENAME_EXCHANGE) are not supported
+        """
+        if flags != 0:
+            raise FUSEError(errno.EINVAL)
+
+        parent_old = self._get_inode(parent_inode_old)
+        parent_new = self._get_inode(parent_inode_new)
+        if not stat.S_ISDIR(parent_old.attr.st_mode) or not stat.S_ISDIR(parent_new.attr.st_mode):
+            raise FUSEError(errno.ENOTDIR)
+
+        src = self._get_inode_by_name(parent_inode_old, name_old)
+        if parent_inode_old == parent_inode_new and name_old == name_new:
+            return
+
+        src_is_dir = stat.S_ISDIR(src.attr.st_mode)
+        # Reject moving a directory into itself or one of its own subdirectories,
+        # which would create a cycle in the directory tree.
+        if src_is_dir:
+            ancestor = parent_new
+            while ancestor is not None:
+                if ancestor is src:
+                    raise FUSEError(errno.EINVAL)
+                ancestor = ancestor.parent_inode
+
+        dst = parent_new.get_child(name_new)
+        if dst is not None:
+            dst_is_dir = stat.S_ISDIR(dst.attr.st_mode)
+            if src_is_dir and not dst_is_dir:
+                # Cannot overwrite a file with a directory.
+                raise FUSEError(errno.ENOTDIR)
+            if not src_is_dir and dst_is_dir:
+                # Cannot overwrite a directory with a file.
+                raise FUSEError(errno.EISDIR)
+            if dst_is_dir and len(dst.child_inodes) > 0:
+                # Cannot overwrite a non-empty directory.
+                raise FUSEError(errno.ENOTEMPTY)
+            self._remove_inode(parent_inode_new, name_new)
+
+        parent_old.remove_child(src)
+        src.name = name_new
+        src.parent_inode = parent_new
+        parent_new.add_child(src)
+
+        if src_is_dir and parent_old is not parent_new:
+            parent_old.attr.st_nlink -= 1
+            parent_new.attr.st_nlink += 1
+
+        src.attr.st_ctime_ns = time_ns()
+
     async def rmdir(
         self,
         parent_inode: InodeT,

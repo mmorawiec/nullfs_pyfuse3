@@ -367,6 +367,78 @@ def test_fs_obj_rmdir_rejects_non_dir(fs_obj: NullFS):
     assert exc_info.value.errno == errno.ENOTDIR
 
 
+def test_fs_obj_rename_file(fs_obj: NullFS):
+    """
+    Test renaming and moving files, overwriting existing files, and rejecting overwriting a directory.
+    """
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    file_mode = stat.S_IFREG | 0o644
+    dir_mode = stat.S_IFDIR | 0o755
+
+    src = fs_obj._add_inode(ROOT_INODE, b"src", file_mode, uid, gid, umask)
+    target_dir = fs_obj._add_inode(ROOT_INODE, b"dir", dir_mode, uid, gid, umask)
+
+    # Rename within same directory
+    trio.run(fs_obj.rename, ROOT_INODE, b"src", ROOT_INODE, b"renamed", 0, None)
+    assert fs_obj._get_inode_by_name(ROOT_INODE, b"renamed") is src
+    with pytest.raises(FUSEError) as exc_info:
+        fs_obj._get_inode_by_name(ROOT_INODE, b"src")
+    assert exc_info.value.errno == errno.ENOENT
+
+    # Move into another directory, overwriting an existing file
+    fs_obj._add_inode(target_dir.attr.st_ino, b"dst", file_mode, uid, gid, umask)
+    trio.run(fs_obj.rename, ROOT_INODE, b"renamed", target_dir.attr.st_ino, b"dst", 0, None)
+    assert fs_obj._get_inode_by_name(target_dir.attr.st_ino, b"dst") is src
+
+    # Reject overwriting a directory with a file
+    fs_obj._add_inode(ROOT_INODE, b"file", file_mode, uid, gid, umask)
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.rename, ROOT_INODE, b"file", ROOT_INODE, b"dir", 0, None)
+    assert exc_info.value.errno == errno.EISDIR
+
+
+def test_fs_obj_rename_dir(fs_obj: NullFS):
+    """
+    Test renaming and moving directories, st_nlink updates, and invalid rename errors.
+    """
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    file_mode = stat.S_IFREG | 0o644
+    dir_mode = stat.S_IFDIR | 0o755
+
+    root = fs_obj._get_inode(ROOT_INODE)
+    dir_a = fs_obj._add_inode(ROOT_INODE, b"dir_a", dir_mode, uid, gid, umask)
+    dir_b = fs_obj._add_inode(ROOT_INODE, b"dir_b", dir_mode, uid, gid, umask)
+    assert root.attr.st_nlink == 4
+    assert dir_b.attr.st_nlink == 2
+
+    # Move dir_a into dir_b and verify st_nlink updates on both parents
+    trio.run(fs_obj.rename, ROOT_INODE, b"dir_a", dir_b.attr.st_ino, b"moved", 0, None)
+    assert fs_obj._get_inode_by_name(dir_b.attr.st_ino, b"moved") is dir_a
+    assert root.attr.st_nlink == 3
+    assert dir_b.attr.st_nlink == 3
+
+    # Reject moving a directory into its own subtree
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.rename, ROOT_INODE, b"dir_b", dir_a.attr.st_ino, b"cycle", 0, None)
+    assert exc_info.value.errno == errno.EINVAL
+
+    # Reject overwriting a non-empty directory
+    dir_c = fs_obj._add_inode(ROOT_INODE, b"dir_c", dir_mode, uid, gid, umask)
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.rename, ROOT_INODE, b"dir_c", ROOT_INODE, b"dir_b", 0, None)
+    assert exc_info.value.errno == errno.ENOTEMPTY
+
+    # Reject overwriting a file with a directory
+    fs_obj._add_inode(ROOT_INODE, b"file", file_mode, uid, gid, umask)
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.rename, ROOT_INODE, b"dir_c", ROOT_INODE, b"file", 0, None)
+    assert exc_info.value.errno == errno.ENOTDIR
+
+
 @pytest.fixture(scope="session")
 def fs_run_dir(tmp_path_factory: pytest.TempPathFactory):
     """
@@ -444,6 +516,33 @@ def test_fs_run_dir_create_remove(fs_run_dir: Path):
 
     subprocess.run(["rmdir", dir_path], check=True)
     assert not dir_path.exists()
+
+
+def test_fs_run_rename(fs_run_dir: Path):
+    """
+    Test renaming files and directories in the mounted NullFS file system.
+    """
+    src_file = fs_run_dir / "rename_src.txt"
+    dst_file = fs_run_dir / "rename_dst.txt"
+    src_dir = fs_run_dir / "rename_dir_src"
+    dst_dir = fs_run_dir / "rename_dir_dst"
+    try:
+        src_file.touch()
+        src_file.rename(dst_file)
+        assert not src_file.exists()
+        assert dst_file.is_file()
+
+        src_dir.mkdir()
+        src_dir.rename(dst_dir)
+        assert not src_dir.exists()
+        assert dst_dir.is_dir()
+    finally:
+        src_file.unlink(missing_ok=True)
+        dst_file.unlink(missing_ok=True)
+        if src_dir.exists():
+            src_dir.rmdir()
+        if dst_dir.exists():
+            dst_dir.rmdir()
 
 
 def test_fs_run_dir_multi_create_remove(fs_run_dir: Path):
