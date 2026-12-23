@@ -59,6 +59,24 @@ def test_fs_obj_file_add_and_remove(fs_obj: NullFS):
         fs_obj._get_inode_by_name(parent_inode, name)
 
 
+def test_fs_obj_add_inode_rejects_non_dir_parent(fs_obj: NullFS):
+    """
+    Test if _add_inode rejects a non-directory parent with ENOTDIR.
+    """
+    parent_inode = ROOT_INODE
+    file_name = b"file"
+    file_mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    file_inode = fs_obj._add_inode(parent_inode, file_name, file_mode, uid, gid, umask)
+
+    child_name = b"child"
+    with pytest.raises(FUSEError) as exc_info:
+        fs_obj._add_inode(file_inode.attr.st_ino, child_name, file_mode, uid, gid, umask)
+    assert exc_info.value.errno == errno.ENOTDIR
+
+
 def test_fs_obj_file_open_and_close(fs_obj: NullFS):
     """
     Test if file can be opened and closed with the NullFS object.

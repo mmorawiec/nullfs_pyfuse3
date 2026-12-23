@@ -172,6 +172,8 @@ class NullFS(pyfuse3.Operations):
         umask: int
     ) -> InodeData:
         parent_inode_data = self._get_inode(parent_inode)
+        if not stat.S_ISDIR(parent_inode_data.attr.st_mode):
+            raise FUSEError(errno.ENOTDIR)
 
         attr = EntryAttributes()
         attr.st_ino = next(self._free_inode)
