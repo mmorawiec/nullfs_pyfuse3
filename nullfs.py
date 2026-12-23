@@ -68,6 +68,7 @@ from pyfuse3 import (EntryAttributes,
                      RequestContext,
                      ROOT_INODE,
                      SetattrFields,
+                     StatvfsData,
                      XAttrNameT)
 
 
@@ -542,6 +543,36 @@ class NullFS(pyfuse3.Operations):
             inode_data.attr.st_size = attr.st_size
 
         return inode_data.attr
+
+    async def statfs(
+        self,
+        _ctx: RequestContext
+    ) -> StatvfsData:
+        """
+        pyfuse3.Operations.statfs override
+        Note:
+        - reports synthetic capacity since written data are discarded
+        """
+        stat_data = StatvfsData()
+        stat_data.f_bsize = 4096
+        stat_data.f_frsize = 4096
+
+        # Written data are discarded, so report a large synthetic free capacity
+        # (1 Gi blocks * 4 KiB = 4 TiB) with 0% used.
+        total_blocks = 1 << 30
+        stat_data.f_blocks = total_blocks
+        stat_data.f_bfree = total_blocks
+        stat_data.f_bavail = total_blocks
+
+        # Report a large synthetic inode limit minus currently allocated inodes.
+        used_inodes = len(self._inode_data)
+        total_inodes = max(1 << 20, used_inodes)
+        stat_data.f_files = total_inodes
+        stat_data.f_ffree = total_inodes - used_inodes
+        stat_data.f_favail = total_inodes - used_inodes
+
+        stat_data.f_namemax = 255
+        return stat_data
 
     async def unlink(
         self,

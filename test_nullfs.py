@@ -284,6 +284,26 @@ def test_fs_obj_fsyncdir(fs_obj: NullFS):
     fs_obj._close(dir_fh)
 
 
+def test_fs_obj_statfs(fs_obj: NullFS):
+    """
+    Test if NullFS.statfs reports synthetic free capacity and tracks allocated inodes.
+    """
+    # statfs() is async, so trio.run() is needed to execute it from this sync test.
+    stat_before = trio.run(fs_obj.statfs, None)
+    assert stat_before.f_bsize == 4096
+    assert stat_before.f_frsize == 4096
+    assert stat_before.f_blocks > 0
+    assert stat_before.f_bfree == stat_before.f_blocks
+    assert stat_before.f_bavail == stat_before.f_blocks
+    assert stat_before.f_ffree == stat_before.f_files - 1
+    assert stat_before.f_namemax == 255
+
+    fs_obj._add_inode(ROOT_INODE, b"file", stat.S_IFREG | 0o644, 1000, 1000, 0o022)
+    stat_after = trio.run(fs_obj.statfs, None)
+    assert stat_after.f_ffree == stat_before.f_ffree - 1
+    assert stat_after.f_favail == stat_before.f_favail - 1
+
+
 def test_fs_obj_open_rejects_dir(fs_obj: NullFS):
     """
     Test if NullFS.open rejects directories with EISDIR.
@@ -598,6 +618,18 @@ def test_fs_run_fsync(fs_run_dir: Path):
             os.close(dir_fd)
     finally:
         file_path.unlink(missing_ok=True)
+
+
+def test_fs_run_statfs(fs_run_dir: Path):
+    """
+    Test if statvfs succeeds and reports free capacity on the mounted NullFS.
+    """
+    st = os.statvfs(fs_run_dir)
+    assert st.f_bsize == 4096
+    assert st.f_blocks > 0
+    assert st.f_bfree == st.f_blocks
+    assert st.f_bavail == st.f_blocks
+    assert st.f_ffree > 0
 
 
 def test_fs_run_dir_multi_create_remove(fs_run_dir: Path):
