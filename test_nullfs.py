@@ -41,7 +41,7 @@ def test_fs_obj_file_add_and_remove(fs_obj: NullFS):
     Test if file can be added and removed from the NullFS object.
     """
     parent_inode = ROOT_INODE
-    name = "file"
+    name = b"file"
     mode = stat.S_IFREG | 0o644
     uid = 1000
     gid = 1000
@@ -64,7 +64,7 @@ def test_fs_obj_file_open_and_close(fs_obj: NullFS):
     Test if file can be opened and closed with the NullFS object.
     """
     parent_inode = ROOT_INODE
-    name = "file"
+    name = b"file"
     mode = stat.S_IFREG | 0o644
     uid = 1000
     gid = 1000
@@ -112,7 +112,7 @@ def test_fs_obj_file_add_to_directory(fs_obj: NullFS):
     Test if file can be added and removed from the directory added to NullFS object.
     """
     parent_inode = ROOT_INODE
-    dir_name = "dir"
+    dir_name = b"dir"
     dir_mode = stat.S_IFDIR | 0o755
     uid = 1000
     gid = 1000
@@ -120,7 +120,7 @@ def test_fs_obj_file_add_to_directory(fs_obj: NullFS):
     fs_obj._add_inode(parent_inode, dir_name, dir_mode, uid, gid, umask)
     dir_inode = fs_obj._get_inode_by_name(parent_inode, dir_name)
 
-    file_name = "file"
+    file_name = b"file"
     file_mode = stat.S_IFREG | 0o644
     fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, uid, umask)
     fs_obj._get_inode_by_name(dir_inode.attr.st_ino, file_name)
@@ -135,14 +135,14 @@ def test_fs_obj_dir_remove_nonempty(fs_obj: NullFS):
     Test if non-empty directory cannot be removed from the NullFS object.
     """
     parent_inode = ROOT_INODE
-    dir_name = "dir"
+    dir_name = b"dir"
     dir_mode = stat.S_IFDIR | 0o755
     uid = 1000
     gid = 1000
     umask = 0o022
     dir_inode = fs_obj._add_inode(parent_inode, dir_name, dir_mode, uid, gid, umask)
 
-    file_name = "file"
+    file_name = b"file"
     file_mode = stat.S_IFREG | 0o644
     fs_obj._add_inode(dir_inode.attr.st_ino, file_name, file_mode, uid, uid, umask)
 

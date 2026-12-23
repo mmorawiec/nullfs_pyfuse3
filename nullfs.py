@@ -159,7 +159,7 @@ class NullFS(pyfuse3.Operations):
         attr.st_mtime_ns = root_dir_stat.st_mtime_ns
         # st_birthtime available under BSD and OS X only. It is zero on Linux.
         attr.st_birthtime_ns = 0
-        self._inode_data[ROOT_INODE] = self.InodeData(root_dir_path.name, attr, None)
+        self._inode_data[ROOT_INODE] = self.InodeData(os.fsencode(root_dir_path.name), attr, None)
 
     def _add_inode(
         self,
