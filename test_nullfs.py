@@ -252,6 +252,38 @@ def test_fs_obj_open_flags(fs_obj: NullFS):
         assert exc_info.value.errno == errno.EACCES
 
 
+def test_fs_obj_fsync(fs_obj: NullFS):
+    """
+    Test if NullFS.fsync is a no-op that succeeds.
+    """
+    parent_inode = ROOT_INODE
+    name = b"file"
+    mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    inode_data = fs_obj._add_inode(parent_inode, name, mode, uid, gid, umask)
+
+    # fsync() is async, so trio.run() is needed to execute it from this sync test.
+    fh = fs_obj._open(inode_data.attr.st_ino)
+    trio.run(fs_obj.fsync, fh, False)
+    trio.run(fs_obj.fsync, fh, True)
+    fs_obj._close(fh)
+
+
+def test_fs_obj_fsyncdir(fs_obj: NullFS):
+    """
+    Test if NullFS.fsyncdir is a no-op that succeeds.
+    """
+    parent_inode = ROOT_INODE
+
+    # opendir() and fsyncdir() are async, so trio.run() is needed to execute them from this sync test.
+    dir_fh = trio.run(fs_obj.opendir, parent_inode, None)
+    trio.run(fs_obj.fsyncdir, dir_fh, False)
+    trio.run(fs_obj.fsyncdir, dir_fh, True)
+    fs_obj._close(dir_fh)
+
+
 def test_fs_obj_open_rejects_dir(fs_obj: NullFS):
     """
     Test if NullFS.open rejects directories with EISDIR.
@@ -543,6 +575,29 @@ def test_fs_run_rename(fs_run_dir: Path):
             src_dir.rmdir()
         if dst_dir.exists():
             dst_dir.rmdir()
+
+
+def test_fs_run_fsync(fs_run_dir: Path):
+    """
+    Test if fsync/fdatasync on a file and fsync on a directory succeed on the mounted NullFS.
+    """
+    file_path: Path = fs_run_dir / "fsync_test.txt"
+    try:
+        fd = os.open(file_path, os.O_CREAT | os.O_WRONLY)
+        try:
+            os.write(fd, b"Hello, World!")
+            os.fsync(fd)
+            os.fdatasync(fd)
+        finally:
+            os.close(fd)
+
+        dir_fd = os.open(fs_run_dir, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    finally:
+        file_path.unlink(missing_ok=True)
 
 
 def test_fs_run_dir_multi_create_remove(fs_run_dir: Path):

@@ -269,6 +269,28 @@ class NullFS(pyfuse3.Operations):
         - flush is not implemented
         """
 
+    async def fsync(
+        self,
+        _fh: FileHandleT,
+        _datasync: bool
+    ) -> None:
+        """
+        pyfuse3.Operations.fsync override
+        Note:
+        - fsync is not implemented, written data are discarded so there is nothing to flush
+        """
+
+    async def fsyncdir(
+        self,
+        _fh: FileHandleT,
+        _datasync: bool
+    ) -> None:
+        """
+        pyfuse3.Operations.fsyncdir override
+        Note:
+        - fsyncdir is not implemented, file system data is stored in memory only
+        """
+
     async def forget(
         self,
         _inode_list: Sequence[Tuple[InodeT, int]]
