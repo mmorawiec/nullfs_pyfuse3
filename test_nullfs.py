@@ -530,7 +530,9 @@ def test_fs_run_file_create_write_remove(fs_run_dir: Path):
     subprocess.run(["touch", file_path], check=True)
     assert file_path.is_file()
 
-    subprocess.run(["echo", "Hello, World!", ">", file_path], check=True)
+    with open(file_path, "wb") as f:
+        f.write(b"Hello, World!")
+    assert file_path.stat().st_size == 0
 
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.run(["cat", file_path], check=True)
@@ -657,7 +659,9 @@ def test_fs_run_dir_multi_create_remove(fs_run_dir: Path):
     subprocess.run(["touch", file_path], check=True)
     assert file_path.is_file()
 
-    subprocess.run(["echo", "Hello, World!", ">", file_path], shell=True, check=True)
+    with open(file_path, "wb") as f:
+        f.write(b"Hello, World!")
+    assert file_path.stat().st_size == 0
 
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.run(["cat", file_path], check=True)
