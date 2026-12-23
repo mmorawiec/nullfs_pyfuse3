@@ -334,7 +334,7 @@ class NullFS(pyfuse3.Operations):
         - permissions are not checked
         - write-only mode is supported only
         """
-        if flags & os.O_WRONLY:
+        if (flags & os.O_ACCMODE) == os.O_WRONLY:
             return FileInfo(self._open(inode))
 
         raise FUSEError(errno.EACCES)

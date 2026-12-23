@@ -6,11 +6,14 @@ The test suite contains:
 - functional tests for the NullFS file system (tests with fs_run_dir fixture)
 """
 
+import errno
+import os
 import stat
 import subprocess
 import time
 from pathlib import Path
 import pytest
+import trio
 from pyfuse3 import FUSEError, ROOT_INODE
 from nullfs import NullFS
 
@@ -74,6 +77,34 @@ def test_fs_obj_file_open_and_close(fs_obj: NullFS):
     fs_obj._close(fh)
     with pytest.raises(FUSEError):
         fs_obj._get_inode_by_fh(fh)
+
+
+def test_fs_obj_open_flags(fs_obj: NullFS):
+    """
+    Test if NullFS.open only allows write-only access mode (O_WRONLY).
+    """
+    parent_inode = ROOT_INODE
+    name = b"file"
+    mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    inode_data = fs_obj._add_inode(parent_inode, name, mode, uid, gid, umask)
+    ino = inode_data.attr.st_ino
+
+    # open() is async, so trio.run() is needed to execute it from this sync test.
+    file_info = trio.run(fs_obj.open, ino, os.O_WRONLY, None)
+    assert fs_obj._get_inode_by_fh(file_info.fh) == ino
+    fs_obj._close(file_info.fh)
+
+    file_info_append = trio.run(fs_obj.open, ino, os.O_WRONLY | os.O_APPEND, None)
+    assert fs_obj._get_inode_by_fh(file_info_append.fh) == ino
+    fs_obj._close(file_info_append.fh)
+
+    for flags in (os.O_RDONLY, os.O_RDWR, os.O_RDONLY | os.O_NONBLOCK, os.O_RDWR | os.O_APPEND):
+        with pytest.raises(FUSEError) as exc_info:
+            trio.run(fs_obj.open, ino, flags, None)
+        assert exc_info.value.errno == errno.EACCES
 
 
 def test_fs_obj_file_add_to_directory(fs_obj: NullFS):
@@ -165,6 +196,24 @@ def test_fs_run_file_create_write_remove(fs_run_dir: Path):
 
     subprocess.run(["rm", file_path], check=True)
     assert not file_path.exists()
+
+
+def test_fs_run_file_open_modes(fs_run_dir: Path):
+    """
+    Test if an existing file can only be opened in write-only mode.
+    """
+    file_path: Path = fs_run_dir / "open_modes_test.txt"
+    subprocess.run(["touch", file_path], check=True)
+    try:
+        fd = os.open(file_path, os.O_WRONLY)
+        os.close(fd)
+
+        for flags in (os.O_RDONLY, os.O_RDWR):
+            with pytest.raises(PermissionError) as exc_info:
+                os.open(file_path, flags)
+            assert exc_info.value.errno == errno.EACCES
+    finally:
+        file_path.unlink(missing_ok=True)
 
 
 def test_fs_run_dir_create_remove(fs_run_dir: Path):
