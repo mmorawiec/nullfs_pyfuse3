@@ -409,6 +409,10 @@ class NullFS(pyfuse3.Operations):
         Note:
         - permissions are not checked
         """
+        inode_data = self._get_inode_by_name(parent_inode, name)
+        if not stat.S_ISDIR(inode_data.attr.st_mode):
+            raise FUSEError(errno.ENOTDIR)
+
         self._remove_inode(parent_inode, name)
 
     async def setattr(
@@ -450,10 +454,14 @@ class NullFS(pyfuse3.Operations):
         _ctx: RequestContext
     ) -> None:
         """
-        pyfuse3.Operations.write override
+        pyfuse3.Operations.unlink override
         Note:
         - permissions are not checked
         """
+        inode_data = self._get_inode_by_name(parent_inode, name)
+        if stat.S_ISDIR(inode_data.attr.st_mode):
+            raise FUSEError(errno.EISDIR)
+
         self._remove_inode(parent_inode, name)
 
     async def write(

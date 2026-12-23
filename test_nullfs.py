@@ -186,6 +186,42 @@ def test_fs_obj_dir_remove_nonempty(fs_obj: NullFS):
         fs_obj._remove_inode(parent_inode, dir_name)
 
 
+def test_fs_obj_unlink_rejects_dir(fs_obj: NullFS):
+    """
+    Test if NullFS.unlink rejects directories with EISDIR.
+    """
+    parent_inode = ROOT_INODE
+    dir_name = b"dir"
+    dir_mode = stat.S_IFDIR | 0o755
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    fs_obj._add_inode(parent_inode, dir_name, dir_mode, uid, gid, umask)
+
+    # unlink() is async, so trio.run() is needed to execute it from this sync test.
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.unlink, parent_inode, dir_name, None)
+    assert exc_info.value.errno == errno.EISDIR
+
+
+def test_fs_obj_rmdir_rejects_non_dir(fs_obj: NullFS):
+    """
+    Test if NullFS.rmdir rejects non-directories with ENOTDIR.
+    """
+    parent_inode = ROOT_INODE
+    file_name = b"file"
+    file_mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    fs_obj._add_inode(parent_inode, file_name, file_mode, uid, gid, umask)
+
+    # rmdir() is async, so trio.run() is needed to execute it from this sync test.
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.rmdir, parent_inode, file_name, None)
+    assert exc_info.value.errno == errno.ENOTDIR
+
+
 @pytest.fixture(scope="session")
 def fs_run_dir(tmp_path_factory: pytest.TempPathFactory):
     """
