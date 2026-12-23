@@ -8,8 +8,10 @@ The test suite contains:
 
 import errno
 import os
+import shutil
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 import pytest
@@ -497,15 +499,35 @@ def fs_run_dir(tmp_path_factory: pytest.TempPathFactory):
     Prepare running NullFS file system in the temporary directory for the test session duration.
     """
     mount_dir: Path = tmp_path_factory.mktemp("mount_dir")
-    proc = subprocess.Popen(["python", "nullfs.py", str(mount_dir)], )
+    nullfs_script: Path = Path(__file__).resolve().parent / "nullfs.py"
+    proc = subprocess.Popen([sys.executable, str(nullfs_script), str(mount_dir)])
 
-    # Ensure the NullFS is ready before yielding
-    time.sleep(1)
-    yield mount_dir
+    try:
+        # Poll until the filesystem is mounted or the process exits prematurely.
+        deadline = time.monotonic() + 5.0
+        while not mount_dir.is_mount():
+            if proc.poll() is not None:
+                raise RuntimeError(f"nullfs.py exited unexpectedly with code {proc.returncode}")
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for NullFS to mount at {mount_dir}")
+            time.sleep(0.05)
 
-    proc.terminate()
-    if mount_dir.is_mount():
-        subprocess.run(["umount", str(mount_dir)], check=True)
+        yield mount_dir
+    finally:
+        # Unmount cleanly before terminating so FUSE does not leave a disconnected endpoint.
+        if mount_dir.is_mount():
+            umount_cmd = ["fusermount3", "-u"] if shutil.which("fusermount3") else ["umount"]
+            subprocess.run([*umount_cmd, str(mount_dir)], check=False)
+
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 def test_fs_run_mount_dir(fs_run_dir: Path):
