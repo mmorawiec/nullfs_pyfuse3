@@ -45,6 +45,7 @@ import faulthandler
 import itertools
 import logging
 import os
+import stat
 import sys
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass, field
@@ -334,6 +335,10 @@ class NullFS(pyfuse3.Operations):
         - permissions are not checked
         - write-only mode is supported only
         """
+        inode_data = self._get_inode(inode)
+        if stat.S_ISDIR(inode_data.attr.st_mode):
+            raise FUSEError(errno.EISDIR)
+
         if (flags & os.O_ACCMODE) == os.O_WRONLY:
             return FileInfo(self._open(inode))
 
@@ -349,6 +354,10 @@ class NullFS(pyfuse3.Operations):
         Note:
         - permissions are not checked
         """
+        inode_data = self._get_inode(inode)
+        if not stat.S_ISDIR(inode_data.attr.st_mode):
+            raise FUSEError(errno.ENOTDIR)
+
         return self._open(inode)
 
     async def readdir(

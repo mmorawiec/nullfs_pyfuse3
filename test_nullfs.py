@@ -107,6 +107,42 @@ def test_fs_obj_open_flags(fs_obj: NullFS):
         assert exc_info.value.errno == errno.EACCES
 
 
+def test_fs_obj_open_rejects_dir(fs_obj: NullFS):
+    """
+    Test if NullFS.open rejects directories with EISDIR.
+    """
+    parent_inode = ROOT_INODE
+    dir_name = b"dir"
+    dir_mode = stat.S_IFDIR | 0o755
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    dir_inode = fs_obj._add_inode(parent_inode, dir_name, dir_mode, uid, gid, umask)
+
+    # open() is async, so trio.run() is needed to execute it from this sync test.
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.open, dir_inode.attr.st_ino, os.O_WRONLY, None)
+    assert exc_info.value.errno == errno.EISDIR
+
+
+def test_fs_obj_opendir_rejects_non_dir(fs_obj: NullFS):
+    """
+    Test if NullFS.opendir rejects non-directories with ENOTDIR.
+    """
+    parent_inode = ROOT_INODE
+    file_name = b"file"
+    file_mode = stat.S_IFREG | 0o644
+    uid = 1000
+    gid = 1000
+    umask = 0o022
+    file_inode = fs_obj._add_inode(parent_inode, file_name, file_mode, uid, gid, umask)
+
+    # opendir() is async, so trio.run() is needed to execute it from this sync test.
+    with pytest.raises(FUSEError) as exc_info:
+        trio.run(fs_obj.opendir, file_inode.attr.st_ino, None)
+    assert exc_info.value.errno == errno.ENOTDIR
+
+
 def test_fs_obj_file_add_to_directory(fs_obj: NullFS):
     """
     Test if file can be added and removed from the directory added to NullFS object.
